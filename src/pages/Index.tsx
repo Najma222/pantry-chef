@@ -1,12 +1,495 @@
-// Update this page (the content is just a fallback if you fail to update the page)
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { MealPlannerAgent, DayPlan, MealScore } from "@/utils/mealPlannerAgent";
+import { ChefHat, Plus, X, Calendar, TrendingUp, Clock, Flame } from "lucide-react";
 
 const Index = () => {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="text-center">
-        <h1 className="mb-4 text-4xl font-bold">Welcome to Your Blank App</h1>
-        <p className="text-xl text-muted-foreground">Start building your amazing project here!</p>
+  const [inventory, setInventory] = useState<string[]>([]);
+  const [inventoryInput, setInventoryInput] = useState("");
+  const [preferences, setPreferences] = useState<{ dietary: string[] }>({ dietary: [] });
+  const [nutritionalGoals, setNutritionalGoals] = useState({
+    maxCalories: "",
+    minProtein: "",
+    maxCarbs: "",
+  });
+  const [mealPlan, setMealPlan] = useState<DayPlan[] | null>(null);
+  const [selectedRecipe, setSelectedRecipe] = useState<MealScore | null>(null);
+  const [showRecipeModal, setShowRecipeModal] = useState(false);
+  const [mealHistory, setMealHistory] = useState<string[]>([]);
+  const [planDays, setPlanDays] = useState(1);
+  const [showPlan, setShowPlan] = useState(false);
+
+  const dietaryOptions = ["vegan", "vegetarian", "gluten-free", "keto", "low-carb"];
+
+  const addInventoryItem = () => {
+    if (inventoryInput.trim()) {
+      setInventory([...inventory, inventoryInput.trim()]);
+      setInventoryInput("");
+      toast.success(`Added ${inventoryInput.trim()} to inventory`);
+    }
+  };
+
+  const removeInventoryItem = (index: number) => {
+    const item = inventory[index];
+    setInventory(inventory.filter((_, i) => i !== index));
+    toast.success(`Removed ${item} from inventory`);
+  };
+
+  const toggleDietary = (option: string) => {
+    if (preferences.dietary.includes(option)) {
+      setPreferences({
+        ...preferences,
+        dietary: preferences.dietary.filter((d) => d !== option),
+      });
+    } else {
+      setPreferences({
+        ...preferences,
+        dietary: [...preferences.dietary, option],
+      });
+    }
+  };
+
+  const generatePlan = () => {
+    if (inventory.length === 0) {
+      toast.error("Please add some ingredients first!");
+      return;
+    }
+
+    const goals = {
+      maxCalories: nutritionalGoals.maxCalories ? parseInt(nutritionalGoals.maxCalories) : null,
+      minProtein: nutritionalGoals.minProtein ? parseInt(nutritionalGoals.minProtein) : null,
+      maxCarbs: nutritionalGoals.maxCarbs ? parseInt(nutritionalGoals.maxCarbs) : null,
+    };
+
+    const agent = new MealPlannerAgent(inventory, preferences, goals, mealHistory);
+
+    const plan = agent.generateMealPlan(planDays);
+    setMealPlan(plan);
+
+    // Update history
+    plan.forEach((day) => {
+      Object.values(day.meals).forEach((meal) => {
+        if (meal && !mealHistory.includes(meal.recipe.id)) {
+          setMealHistory([...mealHistory, meal.recipe.id]);
+        }
+      });
+    });
+
+    setShowPlan(true);
+    toast.success(`Generated ${planDays}-day meal plan!`);
+  };
+
+  const viewRecipe = (mealScore: MealScore) => {
+    setSelectedRecipe(mealScore);
+    setShowRecipeModal(true);
+  };
+
+  const clearData = () => {
+    setInventory([]);
+    setPreferences({ dietary: [] });
+    setNutritionalGoals({ maxCalories: "", minProtein: "", maxCarbs: "" });
+    setMealHistory([]);
+    setMealPlan(null);
+    setShowPlan(false);
+    toast.success("All data cleared!");
+  };
+
+  if (showPlan && mealPlan) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-background to-muted/30 py-8 px-4">
+        <div className="max-w-5xl mx-auto">
+          <div className="flex items-center justify-between mb-8">
+            <Button
+              variant="outline"
+              onClick={() => setShowPlan(false)}
+              className="hover:bg-primary/10"
+            >
+              ← Back to Planning
+            </Button>
+            <h1 className="text-3xl font-bold text-foreground">Your Meal Plan</h1>
+            <div className="w-32" />
+          </div>
+
+          <div className="space-y-6">
+            {mealPlan.map((dayPlan) => (
+              <Card key={dayPlan.day} className="overflow-hidden shadow-md hover:shadow-lg transition-shadow">
+                <CardHeader className="bg-gradient-to-r from-primary/10 to-secondary/10">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-2xl flex items-center gap-2">
+                      <Calendar className="h-6 w-6 text-primary" />
+                      Day {dayPlan.day}
+                    </CardTitle>
+                    <div className="flex gap-4 text-sm">
+                      <span className="flex items-center gap-1">
+                        <Flame className="h-4 w-4 text-primary" />
+                        {dayPlan.dailyNutrition.calories} cal
+                      </span>
+                      <span className="font-semibold">
+                        💪 {dayPlan.dailyNutrition.protein}g protein
+                      </span>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-6 space-y-4">
+                  {["breakfast", "lunch", "dinner"].map((mealType) => {
+                    const meal = dayPlan.meals[mealType as keyof typeof dayPlan.meals];
+                    if (!meal) return null;
+
+                    return (
+                      <Card
+                        key={mealType}
+                        className="cursor-pointer hover:shadow-md transition-all hover:scale-[1.02]"
+                        onClick={() => viewRecipe(meal)}
+                      >
+                        <CardContent className="p-4">
+                          <div className="flex justify-between items-start mb-2">
+                            <div>
+                              <Badge variant="secondary" className="mb-2">
+                                {mealType.charAt(0).toUpperCase() + mealType.slice(1)}
+                              </Badge>
+                              <h3 className="text-lg font-semibold text-foreground">
+                                {meal.recipe.name}
+                              </h3>
+                            </div>
+                            <Badge
+                              variant={meal.score >= 80 ? "default" : "outline"}
+                              className="flex items-center gap-1"
+                            >
+                              <TrendingUp className="h-3 w-3" />
+                              {meal.score.toFixed(0)}% match
+                            </Badge>
+                          </div>
+
+                          <div className="flex gap-4 text-sm text-muted-foreground mb-3">
+                            <span className="flex items-center gap-1">
+                              <Flame className="h-4 w-4" /> {meal.recipe.calories} cal
+                            </span>
+                            <span>💪 {meal.recipe.protein}g protein</span>
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-4 w-4" /> {meal.recipe.prepTime + meal.recipe.cookTime} min
+                            </span>
+                          </div>
+
+                          {meal.ingredientMatch.matchPercentage < 100 && (
+                            <div className="space-y-2">
+                              {meal.ingredientMatch.missing.length > 0 && (
+                                <p className="text-xs text-muted-foreground">
+                                  Missing: {meal.ingredientMatch.missing.join(", ")}
+                                </p>
+                              )}
+                              {meal.ingredientMatch.substitutions.length > 0 && (
+                                <div className="text-xs">
+                                  <span className="text-success font-medium">Substitutions:</span>{" "}
+                                  {meal.ingredientMatch.substitutions.map((sub, i) => (
+                                    <span key={i}>
+                                      {sub.original} → {sub.substitute}
+                                      {i < meal.ingredientMatch.substitutions.length - 1 ? ", " : ""}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
+      <div className="max-w-4xl mx-auto py-12 px-4">
+        <div className="text-center mb-12">
+          <div className="flex items-center justify-center gap-3 mb-4">
+            <ChefHat className="h-12 w-12 text-primary" />
+            <h1 className="text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+              AI Meal Planner
+            </h1>
+          </div>
+          <p className="text-xl text-muted-foreground">
+            Smart meal planning based on your ingredients and preferences
+          </p>
+        </div>
+
+        <div className="space-y-6">
+          {/* Inventory Section */}
+          <Card className="shadow-lg">
+            <CardHeader>
+              <CardTitle className="text-2xl flex items-center gap-2">
+                🥘 Your Ingredients
+              </CardTitle>
+              <CardDescription>Add the ingredients you have available</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Add ingredient (e.g., eggs, chicken, tomatoes)"
+                  value={inventoryInput}
+                  onChange={(e) => setInventoryInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && addInventoryItem()}
+                  className="flex-1"
+                />
+                <Button onClick={addInventoryItem} size="icon">
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 min-h-[60px]">
+                {inventory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground w-full text-center py-4">
+                    No ingredients added yet
+                  </p>
+                ) : (
+                  inventory.map((item, index) => (
+                    <Badge
+                      key={index}
+                      variant="secondary"
+                      className="text-sm py-2 px-3 cursor-pointer hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                      onClick={() => removeInventoryItem(index)}
+                    >
+                      {item} <X className="h-3 w-3 ml-1" />
+                    </Badge>
+                  ))
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Dietary Preferences */}
+          <Card className="shadow-lg">
+            <CardHeader>
+              <CardTitle className="text-2xl">🌱 Dietary Preferences</CardTitle>
+              <CardDescription>Select any dietary restrictions or preferences</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-2">
+                {dietaryOptions.map((option) => (
+                  <Badge
+                    key={option}
+                    variant={preferences.dietary.includes(option) ? "default" : "outline"}
+                    className="text-sm py-2 px-4 cursor-pointer hover:scale-105 transition-transform"
+                    onClick={() => toggleDietary(option)}
+                  >
+                    {option}
+                  </Badge>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Nutritional Goals */}
+          <Card className="shadow-lg">
+            <CardHeader>
+              <CardTitle className="text-2xl">🎯 Nutritional Goals</CardTitle>
+              <CardDescription>Set optional nutritional targets per meal</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Max Calories</label>
+                  <Input
+                    type="number"
+                    placeholder="e.g., 500"
+                    value={nutritionalGoals.maxCalories}
+                    onChange={(e) =>
+                      setNutritionalGoals({ ...nutritionalGoals, maxCalories: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Min Protein (g)</label>
+                  <Input
+                    type="number"
+                    placeholder="e.g., 20"
+                    value={nutritionalGoals.minProtein}
+                    onChange={(e) =>
+                      setNutritionalGoals({ ...nutritionalGoals, minProtein: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Max Carbs (g)</label>
+                  <Input
+                    type="number"
+                    placeholder="e.g., 50"
+                    value={nutritionalGoals.maxCarbs}
+                    onChange={(e) =>
+                      setNutritionalGoals({ ...nutritionalGoals, maxCarbs: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Plan Duration */}
+          <Card className="shadow-lg">
+            <CardHeader>
+              <CardTitle className="text-2xl">📅 Plan Duration</CardTitle>
+              <CardDescription>How many days should we plan for?</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex gap-3">
+                {[1, 3, 7].map((days) => (
+                  <Badge
+                    key={days}
+                    variant={planDays === days ? "default" : "outline"}
+                    className="text-base py-3 px-6 cursor-pointer hover:scale-105 transition-transform"
+                    onClick={() => setPlanDays(days)}
+                  >
+                    {days} {days === 1 ? "Day" : "Days"}
+                  </Badge>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Action Buttons */}
+          <div className="flex gap-4">
+            <Button
+              onClick={generatePlan}
+              size="lg"
+              className="flex-1 text-lg py-6 shadow-lg hover:shadow-xl transition-shadow"
+            >
+              <ChefHat className="mr-2 h-5 w-5" />
+              Generate Meal Plan
+            </Button>
+            <Button
+              onClick={clearData}
+              size="lg"
+              variant="outline"
+              className="hover:bg-destructive hover:text-destructive-foreground"
+            >
+              Clear All
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Recipe Detail Modal */}
+      <Dialog open={showRecipeModal} onOpenChange={setShowRecipeModal}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          {selectedRecipe && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-2xl">{selectedRecipe.recipe.name}</DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-6">
+                {/* Recipe Info */}
+                <div className="flex flex-wrap gap-3">
+                  <Badge variant="secondary">
+                    <Clock className="h-3 w-3 mr-1" />
+                    Prep: {selectedRecipe.recipe.prepTime} min
+                  </Badge>
+                  <Badge variant="secondary">
+                    <Clock className="h-3 w-3 mr-1" />
+                    Cook: {selectedRecipe.recipe.cookTime} min
+                  </Badge>
+                  <Badge variant="secondary">Serves {selectedRecipe.recipe.servings}</Badge>
+                  <Badge variant="default">
+                    <TrendingUp className="h-3 w-3 mr-1" />
+                    {selectedRecipe.score.toFixed(0)}% match
+                  </Badge>
+                </div>
+
+                {/* Dietary Tags */}
+                {selectedRecipe.recipe.dietaryFlags.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedRecipe.recipe.dietaryFlags.map((flag) => (
+                      <Badge key={flag} variant="outline">
+                        🌱 {flag}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+
+                {/* Nutrition */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-lg">Nutrition Facts</CardTitle>
+                  </CardHeader>
+                  <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-primary">
+                        {selectedRecipe.recipe.calories}
+                      </div>
+                      <div className="text-sm text-muted-foreground">Calories</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-secondary">
+                        {selectedRecipe.recipe.protein}g
+                      </div>
+                      <div className="text-sm text-muted-foreground">Protein</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-accent">
+                        {selectedRecipe.recipe.carbs}g
+                      </div>
+                      <div className="text-sm text-muted-foreground">Carbs</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-warning">
+                        {selectedRecipe.recipe.fat}g
+                      </div>
+                      <div className="text-sm text-muted-foreground">Fat</div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Ingredients */}
+                <div>
+                  <h3 className="text-lg font-semibold mb-3">Ingredients</h3>
+                  <ul className="space-y-2">
+                    {selectedRecipe.recipe.ingredients.map((ing, i) => {
+                      const isAvailable = selectedRecipe.ingredientMatch.available.some((avail) =>
+                        avail.includes(ing.name.toLowerCase())
+                      );
+                      return (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className={isAvailable ? "text-success" : "text-muted-foreground"}>
+                            {isAvailable ? "✓" : "○"}
+                          </span>
+                          <span className={isAvailable ? "" : "text-muted-foreground"}>
+                            {ing.amount} {ing.name}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                {/* Instructions */}
+                <div>
+                  <h3 className="text-lg font-semibold mb-3">Instructions</h3>
+                  <ol className="space-y-3">
+                    {selectedRecipe.recipe.instructions.map((step, i) => (
+                      <li key={i} className="flex gap-3">
+                        <Badge variant="outline" className="h-6 w-6 rounded-full p-0 flex items-center justify-center shrink-0">
+                          {i + 1}
+                        </Badge>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
