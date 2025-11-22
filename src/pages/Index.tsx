@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,9 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { MealPlannerAgent, DayPlan, MealScore } from "@/utils/mealPlannerAgent";
-import { ChefHat, Plus, X, Calendar, TrendingUp, Clock, Flame } from "lucide-react";
+import { ChefHat, Plus, X, Calendar, TrendingUp, Clock, Flame, Star, LogOut, Sparkles } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+import { RatingDialog } from "@/components/RatingDialog";
 
 const Index = () => {
+  const { user, loading: authLoading, signOut } = useAuth();
+  const navigate = useNavigate();
+  
   const [inventory, setInventory] = useState<string[]>([]);
   const [inventoryInput, setInventoryInput] = useState("");
   const [preferences, setPreferences] = useState<{ dietary: string[] }>({ dietary: [] });
@@ -23,8 +30,69 @@ const Index = () => {
   const [mealHistory, setMealHistory] = useState<string[]>([]);
   const [planDays, setPlanDays] = useState(1);
   const [showPlan, setShowPlan] = useState(false);
+  const [ratingDialogOpen, setRatingDialogOpen] = useState(false);
+  const [learningAI, setLearningAI] = useState(false);
+  const [loadingPrefs, setLoadingPrefs] = useState(false);
 
   const dietaryOptions = ["vegan", "vegetarian", "gluten-free", "keto", "low-carb"];
+
+  // Redirect if not authenticated
+  useEffect(() => {
+    if (!authLoading && !user) {
+      navigate("/auth");
+    }
+  }, [user, authLoading, navigate]);
+
+  // Load user preferences from database
+  useEffect(() => {
+    if (user) {
+      loadUserPreferences();
+    }
+  }, [user]);
+
+  const loadUserPreferences = async () => {
+    if (!user) return;
+    
+    setLoadingPrefs(true);
+    try {
+      const { data, error } = await supabase
+        .from("user_preferences")
+        .select("*")
+        .eq("user_id", user.id)
+        .single();
+
+      if (error) throw error;
+
+      if (data) {
+        // Load dietary restrictions
+        if (data.dietary_restrictions && Array.isArray(data.dietary_restrictions)) {
+          setPreferences({ dietary: data.dietary_restrictions as string[] });
+        }
+        
+        // Load nutritional goals
+        if (data.nutritional_goals) {
+          const goals = data.nutritional_goals as any;
+          setNutritionalGoals({
+            maxCalories: goals.maxCalories?.toString() || "",
+            minProtein: goals.minProtein?.toString() || "",
+            maxCarbs: goals.maxCarbs?.toString() || "",
+          });
+        }
+
+        // Load preferred ingredients as inventory suggestion
+        if (data.preferred_ingredients && Array.isArray(data.preferred_ingredients) && data.preferred_ingredients.length > 0) {
+          const preferredIngredients = data.preferred_ingredients as string[];
+          toast.success("Loaded your learned preferences!", {
+            description: `We know you like: ${preferredIngredients.slice(0, 3).join(", ")}...`
+          });
+        }
+      }
+    } catch (error: any) {
+      console.error("Error loading preferences:", error);
+    } finally {
+      setLoadingPrefs(false);
+    }
+  };
 
   const addInventoryItem = () => {
     if (inventoryInput.trim()) {
@@ -40,23 +108,30 @@ const Index = () => {
     toast.success(`Removed ${item} from inventory`);
   };
 
-  const toggleDietary = (option: string) => {
-    if (preferences.dietary.includes(option)) {
-      setPreferences({
-        ...preferences,
-        dietary: preferences.dietary.filter((d) => d !== option),
-      });
-    } else {
-      setPreferences({
-        ...preferences,
-        dietary: [...preferences.dietary, option],
-      });
+  const toggleDietary = async (option: string) => {
+    const newDietary = preferences.dietary.includes(option)
+      ? preferences.dietary.filter((d) => d !== option)
+      : [...preferences.dietary, option];
+    
+    setPreferences({ ...preferences, dietary: newDietary });
+
+    // Save to database
+    if (user) {
+      await supabase
+        .from("user_preferences")
+        .update({ dietary_restrictions: newDietary })
+        .eq("user_id", user.id);
     }
   };
 
-  const generatePlan = () => {
+  const generatePlan = async () => {
     if (inventory.length === 0) {
       toast.error("Please add some ingredients first!");
+      return;
+    }
+
+    if (!user) {
+      toast.error("Please sign in to generate meal plans");
       return;
     }
 
@@ -66,19 +141,39 @@ const Index = () => {
       maxCarbs: nutritionalGoals.maxCarbs ? parseInt(nutritionalGoals.maxCarbs) : null,
     };
 
-    const agent = new MealPlannerAgent(inventory, preferences, goals, mealHistory);
+    // Save nutritional goals to database
+    await supabase
+      .from("user_preferences")
+      .update({ nutritional_goals: goals })
+      .eq("user_id", user.id);
 
+    const agent = new MealPlannerAgent(inventory, preferences, goals, mealHistory);
     const plan = agent.generateMealPlan(planDays);
     setMealPlan(plan);
 
-    // Update history
+    // Save meal plan to database
+    const mealHistoryEntries = [];
     plan.forEach((day) => {
-      Object.values(day.meals).forEach((meal) => {
-        if (meal && !mealHistory.includes(meal.recipe.id)) {
-          setMealHistory([...mealHistory, meal.recipe.id]);
+      Object.entries(day.meals).forEach(([mealType, meal]) => {
+        if (meal) {
+          mealHistoryEntries.push({
+            user_id: user.id,
+            recipe_id: meal.recipe.id,
+            recipe_name: meal.recipe.name,
+            meal_type: mealType,
+            planned_date: new Date(Date.now() + (day.day - 1) * 86400000).toISOString().split('T')[0],
+          });
+          
+          if (!mealHistory.includes(meal.recipe.id)) {
+            setMealHistory([...mealHistory, meal.recipe.id]);
+          }
         }
       });
     });
+
+    if (mealHistoryEntries.length > 0) {
+      await supabase.from("meal_history").insert(mealHistoryEntries);
+    }
 
     setShowPlan(true);
     toast.success(`Generated ${planDays}-day meal plan!`);
@@ -89,15 +184,66 @@ const Index = () => {
     setShowRecipeModal(true);
   };
 
+  const openRatingDialog = () => {
+    setShowRecipeModal(false);
+    setRatingDialogOpen(true);
+  };
+
+  const learnPreferences = async () => {
+    if (!user) return;
+
+    setLearningAI(true);
+    toast.info("AI is analyzing your preferences...");
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const { data, error } = await supabase.functions.invoke("learn-preferences", {
+        headers: {
+          Authorization: `Bearer ${session?.access_token}`,
+        },
+      });
+
+      if (error) throw error;
+
+      toast.success("AI has learned your preferences!", {
+        description: "Your future meal plans will be more personalized.",
+      });
+
+      // Reload preferences
+      await loadUserPreferences();
+    } catch (error: any) {
+      console.error("Error learning preferences:", error);
+      toast.error("Failed to learn preferences", {
+        description: error.message,
+      });
+    } finally {
+      setLearningAI(false);
+    }
+  };
+
   const clearData = () => {
     setInventory([]);
-    setPreferences({ dietary: [] });
-    setNutritionalGoals({ maxCalories: "", minProtein: "", maxCarbs: "" });
-    setMealHistory([]);
     setMealPlan(null);
     setShowPlan(false);
-    toast.success("All data cleared!");
+    toast.success("Inventory and plan cleared!");
   };
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate("/auth");
+  };
+
+  if (authLoading || loadingPrefs) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center">
+          <ChefHat className="h-12 w-12 text-primary mx-auto mb-4 animate-pulse" />
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (showPlan && mealPlan) {
     return (
@@ -112,7 +258,9 @@ const Index = () => {
               ← Back to Planning
             </Button>
             <h1 className="text-3xl font-bold text-foreground">Your Meal Plan</h1>
-            <div className="w-32" />
+            <Button variant="ghost" size="icon" onClick={handleSignOut}>
+              <LogOut className="h-5 w-5" />
+            </Button>
           </div>
 
           <div className="space-y-6">
@@ -211,17 +359,38 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
       <div className="max-w-4xl mx-auto py-12 px-4">
-        <div className="text-center mb-12">
-          <div className="flex items-center justify-center gap-3 mb-4">
-            <ChefHat className="h-12 w-12 text-primary" />
-            <h1 className="text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-              AI Meal Planner
-            </h1>
+        <div className="flex justify-between items-start mb-8">
+          <div className="text-center flex-1">
+            <div className="flex items-center justify-center gap-3 mb-4">
+              <ChefHat className="h-12 w-12 text-primary" />
+              <h1 className="text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+                AI Meal Planner
+              </h1>
+            </div>
+            <p className="text-xl text-muted-foreground">
+              Smart meal planning with personalized AI recommendations
+            </p>
           </div>
-          <p className="text-xl text-muted-foreground">
-            Smart meal planning based on your ingredients and preferences
-          </p>
+          <Button variant="ghost" size="icon" onClick={handleSignOut}>
+            <LogOut className="h-5 w-5" />
+          </Button>
         </div>
+
+        {/* AI Learning Button */}
+        <Card className="mb-6 shadow-lg bg-gradient-to-r from-primary/5 to-secondary/5">
+          <CardContent className="p-6 flex items-center justify-between">
+            <div>
+              <h3 className="font-semibold text-lg mb-1">AI Preference Learning</h3>
+              <p className="text-sm text-muted-foreground">
+                Let AI analyze your meal history and ratings to improve recommendations
+              </p>
+            </div>
+            <Button onClick={learnPreferences} disabled={learningAI} className="gap-2">
+              <Sparkles className="h-4 w-4" />
+              {learningAI ? "Learning..." : "Learn My Preferences"}
+            </Button>
+          </CardContent>
+        </Card>
 
         <div className="space-y-6">
           {/* Inventory Section */}
@@ -405,6 +574,12 @@ const Index = () => {
                   </Badge>
                 </div>
 
+                {/* Rating Button */}
+                <Button onClick={openRatingDialog} variant="outline" className="w-full gap-2">
+                  <Star className="h-4 w-4" />
+                  Rate This Recipe
+                </Button>
+
                 {/* Dietary Tags */}
                 {selectedRecipe.recipe.dietaryFlags.length > 0 && (
                   <div className="flex flex-wrap gap-2">
@@ -490,6 +665,20 @@ const Index = () => {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Rating Dialog */}
+      {selectedRecipe && user && (
+        <RatingDialog
+          open={ratingDialogOpen}
+          onOpenChange={setRatingDialogOpen}
+          recipeId={selectedRecipe.recipe.id}
+          recipeName={selectedRecipe.recipe.name}
+          userId={user.id}
+          onRated={() => {
+            toast.success("Thanks for rating! This helps improve your recommendations.");
+          }}
+        />
+      )}
     </div>
   );
 };
