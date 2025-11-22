@@ -14,7 +14,147 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      meal_history: {
+        Row: {
+          consumed: boolean | null
+          created_at: string
+          id: string
+          meal_type: string
+          planned_date: string
+          recipe_id: string
+          recipe_name: string
+          user_id: string
+        }
+        Insert: {
+          consumed?: boolean | null
+          created_at?: string
+          id?: string
+          meal_type: string
+          planned_date: string
+          recipe_id: string
+          recipe_name: string
+          user_id: string
+        }
+        Update: {
+          consumed?: boolean | null
+          created_at?: string
+          id?: string
+          meal_type?: string
+          planned_date?: string
+          recipe_id?: string
+          recipe_name?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_history_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          email: string | null
+          id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          email?: string | null
+          id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      recipe_ratings: {
+        Row: {
+          created_at: string
+          id: string
+          notes: string | null
+          rating: number
+          recipe_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          rating: number
+          recipe_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          rating?: number
+          recipe_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipe_ratings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_preferences: {
+        Row: {
+          ai_insights: Json | null
+          dietary_restrictions: Json | null
+          disliked_ingredients: Json | null
+          id: string
+          nutritional_goals: Json | null
+          preferred_cuisines: Json | null
+          preferred_ingredients: Json | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          ai_insights?: Json | null
+          dietary_restrictions?: Json | null
+          disliked_ingredients?: Json | null
+          id?: string
+          nutritional_goals?: Json | null
+          preferred_cuisines?: Json | null
+          preferred_ingredients?: Json | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          ai_insights?: Json | null
+          dietary_restrictions?: Json | null
+          disliked_ingredients?: Json | null
+          id?: string
+          nutritional_goals?: Json | null
+          preferred_cuisines?: Json | null
+          preferred_ingredients?: Json | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_preferences_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
