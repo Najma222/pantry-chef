@@ -18,7 +18,11 @@ const Index = () => {
   
   const [inventory, setInventory] = useState<string[]>([]);
   const [inventoryInput, setInventoryInput] = useState("");
-  const [preferences, setPreferences] = useState<{ dietary: string[] }>({ dietary: [] });
+  const [preferences, setPreferences] = useState<{ 
+    dietary: string[]; 
+    preferredIngredients?: string[];
+    dislikedIngredients?: string[];
+  }>({ dietary: [] });
   const [nutritionalGoals, setNutritionalGoals] = useState({
     maxCalories: "",
     minProtein: "",
@@ -65,9 +69,24 @@ const Index = () => {
 
       if (data) {
         // Load dietary restrictions
-        if (data.dietary_restrictions && Array.isArray(data.dietary_restrictions)) {
-          setPreferences({ dietary: data.dietary_restrictions as string[] });
-        }
+        const dietary = data.dietary_restrictions && Array.isArray(data.dietary_restrictions) 
+          ? data.dietary_restrictions as string[] 
+          : [];
+        
+        // Load preferred and disliked ingredients
+        const preferredIngredients = data.preferred_ingredients && Array.isArray(data.preferred_ingredients)
+          ? data.preferred_ingredients as string[]
+          : [];
+        
+        const dislikedIngredients = data.disliked_ingredients && Array.isArray(data.disliked_ingredients)
+          ? data.disliked_ingredients as string[]
+          : [];
+          
+        setPreferences({ 
+          dietary, 
+          preferredIngredients,
+          dislikedIngredients
+        });
         
         // Load nutritional goals
         if (data.nutritional_goals) {
@@ -79,11 +98,17 @@ const Index = () => {
           });
         }
 
-        // Load preferred ingredients as inventory suggestion
-        if (data.preferred_ingredients && Array.isArray(data.preferred_ingredients) && data.preferred_ingredients.length > 0) {
-          const preferredIngredients = data.preferred_ingredients as string[];
+        // Show learned preferences toast if available
+        if (preferredIngredients.length > 0 || dislikedIngredients.length > 0) {
+          const parts = [];
+          if (preferredIngredients.length > 0) {
+            parts.push(`Likes: ${preferredIngredients.slice(0, 3).join(", ")}`);
+          }
+          if (dislikedIngredients.length > 0) {
+            parts.push(`Avoids: ${dislikedIngredients.slice(0, 2).join(", ")}`);
+          }
           toast.success("Loaded your learned preferences!", {
-            description: `We know you like: ${preferredIngredients.slice(0, 3).join(", ")}...`
+            description: parts.join(" | ")
           });
         }
       }
@@ -117,10 +142,14 @@ const Index = () => {
 
     // Save to database
     if (user) {
-      await supabase
-        .from("user_preferences")
-        .update({ dietary_restrictions: newDietary })
-        .eq("user_id", user.id);
+      try {
+        await supabase
+          .from("user_preferences")
+          .update({ dietary_restrictions: newDietary })
+          .eq("user_id", user.id);
+      } catch (error) {
+        console.error("Error saving dietary preferences:", error);
+      }
     }
   };
 
@@ -547,14 +576,16 @@ const Index = () => {
         </div>
       </div>
 
-      {/* Recipe Detail Modal */}
       <Dialog open={showRecipeModal} onOpenChange={setShowRecipeModal}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto" aria-describedby="recipe-dialog-description">
           {selectedRecipe && (
             <>
               <DialogHeader>
                 <DialogTitle className="text-2xl">{selectedRecipe.recipe.name}</DialogTitle>
               </DialogHeader>
+              <p id="recipe-dialog-description" className="sr-only">
+                Recipe details including nutrition, ingredients, and cooking instructions
+              </p>
 
               <div className="space-y-6">
                 {/* Recipe Info */}
