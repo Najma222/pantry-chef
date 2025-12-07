@@ -32,6 +32,8 @@ export interface DayPlan {
 
 export interface Preferences {
   dietary: string[];
+  preferredIngredients?: string[];
+  dislikedIngredients?: string[];
 }
 
 export interface NutritionalGoals {
@@ -40,20 +42,97 @@ export interface NutritionalGoals {
   maxCarbs: number | null;
 }
 
-// Substitution dictionary for common ingredient swaps
-const SUBSTITUTIONS: Record<string, string[]> = {
-  butter: ["olive oil", "coconut oil", "margarine"],
-  milk: ["almond milk", "oat milk", "soy milk"],
-  eggs: ["flax eggs", "chia eggs", "applesauce"],
-  cheese: ["nutritional yeast", "cashew cheese", "vegan cheese"],
-  chicken: ["tofu", "tempeh", "seitan"],
-  beef: ["beyond meat", "impossible meat", "lentils"],
-  bread: ["lettuce wraps", "corn tortillas", "rice paper"],
-  pasta: ["zucchini noodles", "rice noodles", "chickpea pasta"],
-  rice: ["cauliflower rice", "quinoa", "bulgur"],
-  cream: ["coconut cream", "cashew cream", "oat cream"],
-  honey: ["maple syrup", "agave", "date syrup"],
-  flour: ["almond flour", "coconut flour", "oat flour"],
+// Substitution dictionary for common ingredient swaps with dietary tags
+const SUBSTITUTIONS: Record<string, { substitute: string; dietaryFlags: string[] }[]> = {
+  butter: [
+    { substitute: "olive oil", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "coconut oil", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "margarine", dietaryFlags: ["dairy-free"] },
+  ],
+  milk: [
+    { substitute: "almond milk", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "oat milk", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "soy milk", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "coconut milk", dietaryFlags: ["vegan", "dairy-free"] },
+  ],
+  eggs: [
+    { substitute: "flax eggs", dietaryFlags: ["vegan"] },
+    { substitute: "chia eggs", dietaryFlags: ["vegan"] },
+    { substitute: "applesauce", dietaryFlags: ["vegan"] },
+    { substitute: "banana", dietaryFlags: ["vegan"] },
+  ],
+  cheese: [
+    { substitute: "nutritional yeast", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "cashew cheese", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "vegan cheese", dietaryFlags: ["vegan", "dairy-free"] },
+  ],
+  chicken: [
+    { substitute: "tofu", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "tempeh", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "seitan", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "chickpeas", dietaryFlags: ["vegan", "vegetarian"] },
+  ],
+  "chicken breast": [
+    { substitute: "tofu", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "tempeh", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "jackfruit", dietaryFlags: ["vegan", "vegetarian"] },
+  ],
+  beef: [
+    { substitute: "beyond meat", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "impossible meat", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "lentils", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "mushrooms", dietaryFlags: ["vegan", "vegetarian"] },
+  ],
+  "ground beef": [
+    { substitute: "lentils", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "black beans", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "textured vegetable protein", dietaryFlags: ["vegan", "vegetarian"] },
+  ],
+  bacon: [
+    { substitute: "tempeh bacon", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "coconut bacon", dietaryFlags: ["vegan", "vegetarian"] },
+    { substitute: "mushroom bacon", dietaryFlags: ["vegan", "vegetarian"] },
+  ],
+  bread: [
+    { substitute: "lettuce wraps", dietaryFlags: ["gluten-free", "low-carb", "keto"] },
+    { substitute: "corn tortillas", dietaryFlags: ["gluten-free"] },
+    { substitute: "rice paper", dietaryFlags: ["gluten-free"] },
+    { substitute: "gluten-free bread", dietaryFlags: ["gluten-free"] },
+  ],
+  pasta: [
+    { substitute: "zucchini noodles", dietaryFlags: ["gluten-free", "low-carb", "keto"] },
+    { substitute: "rice noodles", dietaryFlags: ["gluten-free"] },
+    { substitute: "chickpea pasta", dietaryFlags: ["gluten-free"] },
+    { substitute: "spaghetti squash", dietaryFlags: ["gluten-free", "low-carb", "keto"] },
+  ],
+  rice: [
+    { substitute: "cauliflower rice", dietaryFlags: ["low-carb", "keto"] },
+    { substitute: "quinoa", dietaryFlags: ["gluten-free"] },
+    { substitute: "bulgur", dietaryFlags: [] },
+  ],
+  cream: [
+    { substitute: "coconut cream", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "cashew cream", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "oat cream", dietaryFlags: ["vegan", "dairy-free"] },
+  ],
+  honey: [
+    { substitute: "maple syrup", dietaryFlags: ["vegan"] },
+    { substitute: "agave", dietaryFlags: ["vegan"] },
+    { substitute: "date syrup", dietaryFlags: ["vegan"] },
+  ],
+  flour: [
+    { substitute: "almond flour", dietaryFlags: ["gluten-free", "low-carb", "keto"] },
+    { substitute: "coconut flour", dietaryFlags: ["gluten-free", "low-carb", "keto"] },
+    { substitute: "oat flour", dietaryFlags: ["gluten-free"] },
+  ],
+  "soy sauce": [
+    { substitute: "coconut aminos", dietaryFlags: ["gluten-free", "soy-free"] },
+    { substitute: "tamari", dietaryFlags: ["gluten-free"] },
+  ],
+  "heavy cream": [
+    { substitute: "coconut cream", dietaryFlags: ["vegan", "dairy-free"] },
+    { substitute: "cashew cream", dietaryFlags: ["vegan", "dairy-free"] },
+  ],
 };
 
 export class MealPlannerAgent {
@@ -96,18 +175,41 @@ export class MealPlannerAgent {
     const substitutions: { original: string; substitute: string }[] = [];
 
     recipeIngredients.forEach(recipeIng => {
+      // Check if user dislikes this ingredient
+      const isDisliked = this.preferences.dislikedIngredients?.some(
+        disliked => this.normalizeIngredient(disliked).includes(recipeIng) || recipeIng.includes(this.normalizeIngredient(disliked))
+      );
+
       const hasIngredient = normalizedInventory.some(invIng =>
         invIng.includes(recipeIng) || recipeIng.includes(invIng)
       );
 
-      if (hasIngredient) {
+      if (hasIngredient && !isDisliked) {
         available.push(recipeIng);
       } else {
-        // Check for substitutions
+        // Check for substitutions - prioritize dietary-compliant ones
         const possibleSubs = SUBSTITUTIONS[recipeIng] || [];
-        const foundSub = possibleSubs.find(sub =>
+        
+        // Filter substitutions based on dietary preferences
+        const dietarySubs = possibleSubs.filter(sub => {
+          // If user has dietary preferences, prefer substitutes that match them
+          if (this.preferences.dietary.length > 0) {
+            return this.preferences.dietary.some(pref =>
+              sub.dietaryFlags.some(flag => 
+                flag.toLowerCase().includes(pref.toLowerCase()) ||
+                pref.toLowerCase().includes(flag.toLowerCase())
+              )
+            );
+          }
+          return true;
+        });
+
+        // Try dietary-compatible subs first, then all subs
+        const subsToTry = dietarySubs.length > 0 ? dietarySubs : possibleSubs;
+        
+        const foundSub = subsToTry.find(sub =>
           normalizedInventory.some(invIng =>
-            invIng.includes(this.normalizeIngredient(sub))
+            invIng.includes(this.normalizeIngredient(sub.substitute))
           )
         );
 
@@ -115,8 +217,16 @@ export class MealPlannerAgent {
           available.push(recipeIng);
           substitutions.push({
             original: recipeIng,
-            substitute: foundSub,
+            substitute: foundSub.substitute,
           });
+        } else if (isDisliked && possibleSubs.length > 0) {
+          // If ingredient is disliked, suggest a substitution even if not in inventory
+          const suggestedSub = dietarySubs[0] || possibleSubs[0];
+          substitutions.push({
+            original: recipeIng,
+            substitute: `${suggestedSub.substitute} (suggested)`,
+          });
+          missing.push(recipeIng);
         } else {
           missing.push(recipeIng);
         }
