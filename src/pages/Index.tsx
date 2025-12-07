@@ -430,6 +430,136 @@ const Index = () => {
             ))}
           </div>
         </div>
+
+        {/* Recipe Detail Modal */}
+        <Dialog open={showRecipeModal} onOpenChange={setShowRecipeModal}>
+          <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto" aria-describedby="recipe-dialog-description-plan">
+            {selectedRecipe && (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="text-2xl">{selectedRecipe.recipe.name}</DialogTitle>
+                </DialogHeader>
+                <p id="recipe-dialog-description-plan" className="sr-only">
+                  Recipe details including nutrition, ingredients, and cooking instructions
+                </p>
+
+                <div className="space-y-6">
+                  <div className="flex flex-wrap gap-3">
+                    <Badge variant="secondary">
+                      <Clock className="h-3 w-3 mr-1" />
+                      Prep: {selectedRecipe.recipe.prepTime} min
+                    </Badge>
+                    <Badge variant="secondary">
+                      <Clock className="h-3 w-3 mr-1" />
+                      Cook: {selectedRecipe.recipe.cookTime} min
+                    </Badge>
+                    <Badge variant="secondary">Serves {selectedRecipe.recipe.servings}</Badge>
+                    <Badge variant="default">
+                      <TrendingUp className="h-3 w-3 mr-1" />
+                      {selectedRecipe.score.toFixed(0)}% match
+                    </Badge>
+                  </div>
+
+                  <Button onClick={openRatingDialog} variant="outline" className="w-full gap-2">
+                    <Star className="h-4 w-4" />
+                    Rate This Recipe
+                  </Button>
+
+                  {selectedRecipe.recipe.dietaryFlags.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedRecipe.recipe.dietaryFlags.map((flag) => (
+                        <Badge key={flag} variant="outline">
+                          🌱 {flag}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-lg">Nutrition Facts</CardTitle>
+                    </CardHeader>
+                    <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      <div className="text-center">
+                        <div className="text-2xl font-bold text-primary">
+                          {selectedRecipe.recipe.calories}
+                        </div>
+                        <div className="text-sm text-muted-foreground">Calories</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-2xl font-bold text-secondary">
+                          {selectedRecipe.recipe.protein}g
+                        </div>
+                        <div className="text-sm text-muted-foreground">Protein</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-2xl font-bold text-accent">
+                          {selectedRecipe.recipe.carbs}g
+                        </div>
+                        <div className="text-sm text-muted-foreground">Carbs</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-2xl font-bold text-warning">
+                          {selectedRecipe.recipe.fat}g
+                        </div>
+                        <div className="text-sm text-muted-foreground">Fat</div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <div>
+                    <h3 className="text-lg font-semibold mb-3">Ingredients</h3>
+                    <ul className="space-y-2">
+                      {selectedRecipe.recipe.ingredients.map((ing, i) => {
+                        const isAvailable = selectedRecipe.ingredientMatch.available.some((avail) =>
+                          avail.includes(ing.name.toLowerCase())
+                        );
+                        return (
+                          <li key={i} className="flex items-start gap-2">
+                            <span className={isAvailable ? "text-success" : "text-muted-foreground"}>
+                              {isAvailable ? "✓" : "○"}
+                            </span>
+                            <span className={isAvailable ? "" : "text-muted-foreground"}>
+                              {ing.amount} {ing.name}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  <div>
+                    <h3 className="text-lg font-semibold mb-3">Instructions</h3>
+                    <ol className="space-y-3">
+                      {selectedRecipe.recipe.instructions.map((step, i) => (
+                        <li key={i} className="flex gap-3">
+                          <Badge variant="outline" className="h-6 w-6 rounded-full p-0 flex items-center justify-center shrink-0">
+                            {i + 1}
+                          </Badge>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Rating Dialog */}
+        {selectedRecipe && user && (
+          <RatingDialog
+            open={ratingDialogOpen}
+            onOpenChange={setRatingDialogOpen}
+            recipeId={selectedRecipe.recipe.id}
+            recipeName={selectedRecipe.recipe.name}
+            userId={user.id}
+            onRated={() => {
+              toast.success("Thanks for rating! This helps improve your recommendations.");
+            }}
+          />
+        )}
       </div>
     );
   }
