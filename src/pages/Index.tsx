@@ -47,12 +47,32 @@ const Index = () => {
     }
   }, [user, authLoading, navigate]);
 
-  // Load user preferences from database
+  // Load user preferences and inventory from database
   useEffect(() => {
     if (user) {
       loadUserPreferences();
+      loadUserInventory();
     }
   }, [user]);
+
+  const loadUserInventory = async () => {
+    if (!user) return;
+    
+    try {
+      const { data, error } = await supabase
+        .from("user_inventory")
+        .select("ingredient")
+        .eq("user_id", user.id);
+
+      if (error) throw error;
+
+      if (data && data.length > 0) {
+        setInventory(data.map(item => item.ingredient));
+      }
+    } catch (error: any) {
+      console.error("Error loading inventory:", error);
+    }
+  };
 
   const loadUserPreferences = async () => {
     if (!user) return;
@@ -119,18 +139,47 @@ const Index = () => {
     }
   };
 
-  const addInventoryItem = () => {
-    if (inventoryInput.trim()) {
-      setInventory([...inventory, inventoryInput.trim()]);
-      setInventoryInput("");
-      toast.success(`Added ${inventoryInput.trim()} to inventory`);
+  const addInventoryItem = async () => {
+    if (inventoryInput.trim() && user) {
+      const ingredient = inventoryInput.trim();
+      
+      try {
+        const { error } = await supabase
+          .from("user_inventory")
+          .insert({ user_id: user.id, ingredient });
+
+        if (error) throw error;
+        
+        setInventory([...inventory, ingredient]);
+        setInventoryInput("");
+        toast.success(`Added ${ingredient} to inventory`);
+      } catch (error: any) {
+        console.error("Error adding inventory item:", error);
+        toast.error("Failed to save ingredient");
+      }
     }
   };
 
-  const removeInventoryItem = (index: number) => {
+  const removeInventoryItem = async (index: number) => {
+    if (!user) return;
+    
     const item = inventory[index];
-    setInventory(inventory.filter((_, i) => i !== index));
-    toast.success(`Removed ${item} from inventory`);
+    
+    try {
+      const { error } = await supabase
+        .from("user_inventory")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("ingredient", item);
+
+      if (error) throw error;
+      
+      setInventory(inventory.filter((_, i) => i !== index));
+      toast.success(`Removed ${item} from inventory`);
+    } catch (error: any) {
+      console.error("Error removing inventory item:", error);
+      toast.error("Failed to remove ingredient");
+    }
   };
 
   const toggleDietary = async (option: string) => {
